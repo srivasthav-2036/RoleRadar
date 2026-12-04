@@ -468,9 +468,10 @@ def scan_company_portals(
     # Store new jobs into database
     new_jobs_stored = 0
     stored_jobs_preview = []
+    preview_job_ids = set()
 
     for job in raw_jobs:
-        jid = job.get("id") or f"portal_{abs(hash(job.get('title') + job.get('company')))}"
+        jid = str(job.get("id") or f"portal_{abs(hash(job.get('title') + job.get('company')))}")
         job["id"] = jid
 
         if not job_exists(jid, job.get("company"), job.get("title")):
@@ -480,6 +481,9 @@ def scan_company_portals(
             except Exception as e:
                 logger.warning(f"Failed to insert job {jid}: {e}")
 
+        if jid in preview_job_ids:
+            continue
+        preview_job_ids.add(jid)
         stored_jobs_preview.append({
             "job_id": jid,
             "title": job.get("title"),

@@ -192,14 +192,18 @@ def get_stored_recommendations(
         FROM recommendations r
         JOIN jobs j ON j.job_id = r.job_id
         WHERE r.user_id = :user_id
-        ORDER BY r.score DESC
+        ORDER BY r.score DESC, r.recommendation_id DESC, j.id DESC
     """)
 
     with engine.connect() as conn:
         rows = conn.execute(query, {"user_id": user_id}).fetchall()
 
     results = []
+    seen_job_ids = set()
     for row in rows:
+        if row.job_id in seen_job_ids:
+            continue
+
         match_details = row.match_details
         if isinstance(match_details, (str, bytes)):
             match_details = json.loads(match_details)
@@ -259,6 +263,7 @@ def get_stored_recommendations(
             if exp_info["experience_years_min"] is not None and exp_info["experience_years_min"] > max_exp:
                 continue
 
+        seen_job_ids.add(row.job_id)
         results.append({
             "job_id": row.job_id,
             "title": row.title,
@@ -303,6 +308,8 @@ def get_recommendation_detail(user_id: str, job_id: str):
         FROM recommendations r
         JOIN jobs j ON j.job_id = r.job_id
         WHERE r.user_id = :user_id AND r.job_id = :job_id
+        ORDER BY r.score DESC, r.recommendation_id DESC, j.id DESC
+        LIMIT 1
     """)
 
     with engine.connect() as conn:

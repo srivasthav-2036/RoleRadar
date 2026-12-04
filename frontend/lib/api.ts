@@ -98,6 +98,10 @@ async function request<T>(
     throw new ApiError(401, "Session expired. Please log in again.");
   }
 
+  if (res.status === 204) {
+    return undefined as T;
+  }
+
   let data: unknown;
   const contentType = res.headers.get("content-type") ?? "";
   if (contentType.includes("application/json")) {

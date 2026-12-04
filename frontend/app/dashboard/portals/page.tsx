@@ -358,16 +358,16 @@ export default function CompanyPortalsPage() {
                           New Opportunity
                         </span>
                         <div className="flex items-center gap-2">
-                        {job.apply_url && (
-                          <a
-                            href={job.apply_url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 text-[11px] font-medium text-accent hover:underline"
-                          >
-                            Apply ↗
-                          </a>
-                        )}
+                          {job.apply_url && (
+                            <a
+                              href={job.apply_url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 text-[11px] font-medium text-accent hover:underline"
+                            >
+                              Apply ↗
+                            </a>
+                          )}
                           <JobBookmark job={job} bookmarks={bookmarks} portal />
                         </div>
                       </div>

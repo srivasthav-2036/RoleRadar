@@ -27,7 +27,7 @@ import { useAuth } from "@/lib/auth-context";
 import { dashboardApi, recommendationsApi, ApiError } from "@/lib/api";
 import { StatCard } from "@/components/stat-card";
 import { JobCard } from "@/components/job-card";
-import { savedJobsApi } from "@/lib/api";
+import { useJobBookmarks } from "@/components/job-bookmark";
 import { JobDrawer } from "@/components/job-drawer";
 import { ActivityTimeline } from "@/components/activity-timeline";
 import { SkillGalaxy } from "@/components/skill-galaxy";
@@ -356,28 +356,7 @@ function MoreFiltersDropdown({
 export default function DashboardPage() {
   const { user } = useAuth();
   const { triggerRefresh } = usePipelineStatus();
-  const [savedIds, setSavedIds] = useState<Set<string>>();
-  const [savedJobsError, setSavedJobsError] = useState(false);
-
-  useEffect(() => {
-    let active = true;
-    savedJobsApi.list().then(({ jobs }) => {
-      if (active) setSavedIds(new Set(jobs.map(({ job_id }) => job_id)));
-    }).catch(() => {
-      if (active) setSavedJobsError(true);
-    });
-    return () => { active = false; };
-  }, []);
-
-  async function setJobSaved(jobId: string, saved: boolean) {
-    await savedJobsApi.setSaved(jobId, saved);
-    setSavedIds((current) => {
-      const next = new Set(current);
-      if (saved) next.add(jobId);
-      else next.delete(jobId);
-      return next;
-    });
-  }
+  const bookmarks = useJobBookmarks();
 
   // Stats
   const [stats, setStats] = useState<DashboardStats | null>(null);
@@ -1056,8 +1035,7 @@ export default function DashboardPage() {
                     key={job.job_id}
                     job={job}
                     onViewDetails={setSelectedJob}
-                    saved={savedIds?.has(job.job_id)}
-                    onSetSaved={setJobSaved}
+                    bookmarks={bookmarks}
                   />
                 ))}
               </div>
@@ -1069,7 +1047,7 @@ export default function DashboardPage() {
       </div>
 
       {/* Job detail drawer */}
-      {savedJobsError && <p role="alert" className="text-sm text-red-600 dark:text-red-400">Could not load bookmarks. Refresh the page to retry.</p>}
+      {bookmarks.error && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{bookmarks.error}</p>}
       <JobDrawer job={selectedJob} onClose={() => setSelectedJob(null)} />
 
       {/* Footer */}
