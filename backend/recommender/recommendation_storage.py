@@ -1,6 +1,8 @@
 from sqlalchemy import text
 import json
+import re
 from backend.database.config import engine
+from backend.users.users_storage import get_user_preferences
 
 
 def get_recommended_job_ids(user_id: str) -> set[str]:
@@ -94,12 +96,90 @@ def _safe_string(val) -> str | None:
     return str(val)
 
 
-def get_stored_recommendations(user_id: str) -> list:
+def parse_job_experience(job_text: dict, title: str = "") -> dict:
+    """
+    Extracts min_years, max_years, and standardizes level (fresher, junior, mid, senior, lead).
+    """
+    raw_exp = str(job_text.get("experience_required") or "").strip()
+    desc = str(job_text.get("description") or "")[:2500]
+    raw_level = str(job_text.get("job_level") or "").strip().lower()
+    t_low = title.lower()
+
+    min_years: float | None = None
+    max_years: float | None = None
+
+    # Check for direct fresher/intern/graduate signals
+    is_fresher_signal = (
+        any(k in t_low for k in ["fresher", "intern", "trainee", "graduate engineer", "entry level"])
+        or any(k in raw_level for k in ["fresher", "intern", "trainee", "entry"])
+        or any(k in raw_exp.lower() for k in ["fresher", "0 years", "0-1", "0 - 1", "no experience"])
+    )
+
+    if is_fresher_signal:
+        min_years = 0.0
+        max_years = 1.0
+    else:
+        text_to_search = f"{raw_exp} {desc}" if raw_exp else desc
+        m_range = re.search(r'(\d+(?:\.\d+)?)\s*(?:-|to)\s*(\d+(?:\.\d+)?)\s*(?:years?|yrs?)', text_to_search, re.IGNORECASE)
+        if m_range:
+            min_years = float(m_range.group(1))
+            max_years = float(m_range.group(2))
+        else:
+            m_plus = re.search(r'(\d+(?:\.\d+)?)\s*\+\s*(?:years?|yrs?)', text_to_search, re.IGNORECASE)
+            if m_plus:
+                min_years = float(m_plus.group(1))
+                max_years = None
+            else:
+                m_single = re.search(r'(\d+(?:\.\d+)?)\s*(?:years?|yrs?)(?:\s+(?:of\s+)?experience)?', text_to_search, re.IGNORECASE)
+                if m_single:
+                    val = float(m_single.group(1))
+                    if val <= 30:
+                        min_years = val
+
+    # Infer standard level
+    level = "mid"
+    if is_fresher_signal or (min_years == 0.0 and (max_years is not None and max_years <= 1.5)):
+        level = "fresher"
+    elif any(k in t_low or k in raw_level for k in ["lead", "principal", "staff", "architect", "director", "head", "vp"]) or (min_years is not None and min_years >= 8):
+        level = "lead"
+    elif any(k in t_low or k in raw_level for k in ["senior", "sr."]) or (min_years is not None and min_years >= 5):
+        level = "senior"
+    elif any(k in t_low or k in raw_level for k in ["junior", "jr.", "associate"]) or (min_years is not None and min_years <= 2):
+        level = "junior"
+    else:
+        level = "mid"
+
+    display_level = job_text.get("job_level") or level.capitalize()
+    return {
+        "job_level": display_level,
+        "standard_level": level,
+        "experience_years_min": min_years,
+        "experience_years_max": max_years,
+    }
+
+
+def get_stored_recommendations(
+    user_id: str,
+    role: str | None = None,
+    level: str | None = None,
+    min_exp: float | None = None,
+    max_exp: float | None = None,
+    apply_saved_preferences: bool = False,
+) -> list:
     """
     Returns this user's already-computed recommendations for the job
-    card list view - lean enough for a grid of cards, not the full
-    AI match breakdown (see get_recommendation_detail for that).
+    card list view. Supports optional filtering by target role, experience
+    level, and experience in years. If apply_saved_preferences is True and
+    no explicit filters were provided, user's saved preferences are applied.
     """
+    if apply_saved_preferences and not any([role, level, min_exp is not None, max_exp is not None]):
+        prefs = get_user_preferences(user_id)
+        if prefs:
+            role = prefs.get("target_role") or None
+            level = prefs.get("experience_level") or None
+            min_exp = prefs.get("min_experience_years")
+            max_exp = prefs.get("max_experience_years")
+
     query = text("""
         SELECT
             r.job_id,
@@ -112,14 +192,18 @@ def get_stored_recommendations(user_id: str) -> list:
         FROM recommendations r
         JOIN jobs j ON j.job_id = r.job_id
         WHERE r.user_id = :user_id
-        ORDER BY r.score DESC
+        ORDER BY r.score DESC, r.recommendation_id DESC, j.id DESC
     """)
 
     with engine.connect() as conn:
         rows = conn.execute(query, {"user_id": user_id}).fetchall()
 
     results = []
+    seen_job_ids = set()
     for row in rows:
+        if row.job_id in seen_job_ids:
+            continue
+
         match_details = row.match_details
         if isinstance(match_details, (str, bytes)):
             match_details = json.loads(match_details)
@@ -130,6 +214,56 @@ def get_stored_recommendations(user_id: str) -> list:
             job_text = json.loads(job_text)
         job_text = job_text or {}
 
+        exp_info = parse_job_experience(job_text, row.title)
+
+        # ─── Filter: Role / Keywords ────────────────────────────
+        if role and role.strip():
+            role_tokens = [tok.lower() for tok in role.strip().split() if len(tok) >= 2]
+            combined_search = (
+                f"{row.title} {job_text.get('job_level', '')} "
+                f"{_safe_string(job_text.get('keywords'))} "
+                f"{_safe_string(job_text.get('required_skills'))} "
+                f"{_safe_string(job_text.get('technologies'))} "
+                f"{_safe_string(job_text.get('domains'))}"
+            ).lower()
+            if not any(token in combined_search for token in role_tokens):
+                continue
+
+        # ─── Filter: Experience Level ───────────────────────────
+        if level and level.strip().lower() != "all":
+            req_lvl = level.strip().lower()
+            std_lvl = exp_info["standard_level"]
+            min_y = exp_info["experience_years_min"]
+
+            if req_lvl == "fresher":
+                # Matches explicit fresher or intern or <= 1 year exp
+                if not (std_lvl == "fresher" or (min_y is not None and min_y <= 1.0) or std_lvl == "junior"):
+                    continue
+            elif req_lvl == "junior":
+                if not (std_lvl in ["junior", "fresher"] or (min_y is not None and min_y <= 2.0)):
+                    continue
+            elif req_lvl == "mid":
+                if not (std_lvl == "mid" or (min_y is not None and 2.0 <= min_y <= 6.0)):
+                    continue
+            elif req_lvl == "senior":
+                if not (std_lvl in ["senior", "lead"] or (min_y is not None and min_y >= 4.0)):
+                    continue
+            elif req_lvl == "lead":
+                if not (std_lvl == "lead" or (min_y is not None and min_y >= 7.0)):
+                    continue
+
+        # ─── Filter: Experience in Years (Min & Max) ────────────
+        if min_exp is not None:
+            # If job explicitly has a max experience that is strictly less than user's min_exp
+            if exp_info["experience_years_max"] is not None and exp_info["experience_years_max"] < min_exp:
+                continue
+
+        if max_exp is not None:
+            # If job requires a minimum experience strictly greater than user's max_exp
+            if exp_info["experience_years_min"] is not None and exp_info["experience_years_min"] > max_exp:
+                continue
+
+        seen_job_ids.add(row.job_id)
         results.append({
             "job_id": row.job_id,
             "title": row.title,
@@ -141,6 +275,10 @@ def get_stored_recommendations(user_id: str) -> list:
             "salary_currency": job_text.get("salary_currency"),
             "experience_required": _safe_string(job_text.get("experience_required")),
             "employment_type": _safe_string(job_text.get("employment_type")),
+            "job_level": exp_info["job_level"],
+            "standard_level": exp_info["standard_level"],
+            "experience_years_min": exp_info["experience_years_min"],
+            "experience_years_max": exp_info["experience_years_max"],
             "score": row.score,
             "overall_match": match_details.get("overall_match"),
             "matched_skills": (match_details.get("matched_skills") or [])[:5],
@@ -170,6 +308,8 @@ def get_recommendation_detail(user_id: str, job_id: str):
         FROM recommendations r
         JOIN jobs j ON j.job_id = r.job_id
         WHERE r.user_id = :user_id AND r.job_id = :job_id
+        ORDER BY r.score DESC, r.recommendation_id DESC, j.id DESC
+        LIMIT 1
     """)
 
     with engine.connect() as conn:
@@ -188,6 +328,8 @@ def get_recommendation_detail(user_id: str, job_id: str):
         job_text = json.loads(job_text)
     job_text = job_text or {}
 
+    exp_info = parse_job_experience(job_text, row.title)
+
     return {
         "job_id": row.job_id,
         "title": row.title,
@@ -201,6 +343,10 @@ def get_recommendation_detail(user_id: str, job_id: str):
         "experience_required": _safe_string(job_text.get("experience_required")),
         "education_required": _safe_string(job_text.get("education_required")),
         "employment_type": _safe_string(job_text.get("employment_type")),
+        "job_level": exp_info["job_level"],
+        "standard_level": exp_info["standard_level"],
+        "experience_years_min": exp_info["experience_years_min"],
+        "experience_years_max": exp_info["experience_years_max"],
         "score": row.score,
         "has_tailored_resume": bool(row.has_tailored_resume),
         # Full breakdown, read directly - none of this is recomputed

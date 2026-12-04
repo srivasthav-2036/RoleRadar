@@ -8,8 +8,6 @@ ATS-friendly PDF using Jinja2 + WeasyPrint.
 import os
 
 from jinja2 import Environment, FileSystemLoader
-from weasyprint import HTML
-
 TEMPLATE_DIR = os.path.dirname(__file__)
 
 _env = Environment(loader=FileSystemLoader(TEMPLATE_DIR))
@@ -24,6 +22,14 @@ def generate_resume_pdf(tailored_resume: dict, output_path: str) -> str:
 
     Returns output_path.
     """
+    try:
+        from weasyprint import HTML
+    except (ImportError, OSError) as e:
+        raise RuntimeError(
+            "WeasyPrint native libraries (Pango/GTK) are not available on this host. "
+            "To generate PDFs on Windows, install GTK3 or run the backend via Docker."
+        ) from e
+
     template = _env.get_template("template.html")
 
     html_content = template.render(resume=tailored_resume)

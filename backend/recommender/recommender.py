@@ -36,6 +36,7 @@ from backend.recommender.recommendation_storage import (
 from backend.resume_extractor.resume_text_tidb_storage import get_resume
 from backend.similarity_engine.engine import match_resume_to_jobs_batch
 from backend.rate_limiting.usage_tracker import DailyBudgetExhaustedError
+from backend.users.users_storage import get_user_preferences
 
 logger = logging.getLogger(__name__)
 
@@ -133,6 +134,41 @@ def generate_recommendations(
         "threshold — sending to batched LLM matching.",
         user_id, len(survivors), len(candidate_jobs),
     )
+
+    # ---------------------------------------------------
+    # Prioritize candidates matching user preferences
+    # ---------------------------------------------------
+    try:
+        user_prefs = get_user_preferences(user_id)
+        target_role = (user_prefs.get("target_role") or "").strip().lower()
+        target_lvl = (user_prefs.get("experience_level") or "").strip().lower()
+
+        if target_role or (target_lvl and target_lvl != "all"):
+            def _candidate_rank(j):
+                boost = 0
+                title_low = (j.get("title") or "").lower()
+                parsed = j.get("parsed_job") or {}
+                kw_str = " ".join(parsed.get("keywords") or []).lower()
+                lvl_str = str(parsed.get("job_level") or "").lower()
+
+                if target_role:
+                    for tok in target_role.split():
+                        if len(tok) >= 2 and (tok in title_low or tok in kw_str or tok in lvl_str):
+                            boost -= 1.0
+
+                if target_lvl and target_lvl != "all":
+                    if target_lvl == "fresher" and any(k in title_low or k in lvl_str for k in ["fresher", "intern", "entry", "trainee"]):
+                        boost -= 1.5
+                    elif target_lvl in ["senior", "lead"] and any(k in title_low or k in lvl_str for k in ["senior", "lead", "principal", "staff"]):
+                        boost -= 1.5
+                    elif target_lvl == "mid" and "senior" not in title_low and "lead" not in title_low:
+                        boost -= 0.5
+
+                return boost
+
+            survivors.sort(key=_candidate_rank)
+    except Exception as e:
+        logger.warning(f"[recommender] Could not apply user preference sorting: {e}")
 
     # ---------------------------------------------------
     # Batched Groq Semantic Matching + Scoring

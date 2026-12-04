@@ -6,6 +6,38 @@
 const API_BASE =
   process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") ?? "http://localhost:8000";
 
+export interface SavedJob {
+  job_id: string;
+  title: string;
+  company: string;
+  location: string | null;
+  apply_url: string | null;
+}
+
+export interface SavedJobReminders {
+  enabled: boolean;
+  frequency: "daily" | "weekly" | "biweekly";
+}
+
+export const savedJobsApi = {
+  list: () => request<{ jobs: SavedJob[] }>("/api/saved-jobs"),
+  setSaved: (jobId: string, saved: boolean) =>
+    request<void>(`/api/saved-jobs/jobs/${encodeURIComponent(jobId)}`, {
+      method: saved ? "PUT" : "DELETE",
+    }),
+  savePortalJob: ({ job_id, company, title }: Pick<SavedJob, "job_id" | "company" | "title">) =>
+    request<void>(`/api/saved-jobs/portal-jobs/${encodeURIComponent(job_id)}`, {
+      method: "PUT",
+      body: JSON.stringify({ company, title }),
+    }),
+  reminders: () => request<SavedJobReminders>("/api/saved-jobs/reminders"),
+  updateReminders: (settings: SavedJobReminders) =>
+    request<SavedJobReminders>("/api/saved-jobs/reminders", {
+      method: "PUT",
+      body: JSON.stringify(settings),
+    }),
+};
+
 function getToken(): string | null {
   if (typeof window === "undefined") return null;
   return localStorage.getItem("rr_token");
@@ -66,6 +98,10 @@ async function request<T>(
     throw new ApiError(401, "Session expired. Please log in again.");
   }
 
+  if (res.status === 204) {
+    return undefined as T;
+  }
+
   let data: unknown;
   const contentType = res.headers.get("content-type") ?? "";
   if (contentType.includes("application/json")) {
@@ -124,7 +160,7 @@ export const authApi = {
     ),
 
   me: () =>
-    request<{ user_id: string; email: string; name: string | null; email_notifications: boolean }>(
+    request<import("./types").User>(
       "/api/auth/me"
     ),
 
@@ -133,15 +169,41 @@ export const authApi = {
       "/api/auth/me/notifications",
       { method: "PATCH", body: JSON.stringify({ enabled }) }
     ),
+
+  getPreferences: () =>
+    request<import("./types").UserPreferences>("/api/auth/me/preferences"),
+
+  setPreferences: (preferences: import("./types").UserPreferences) =>
+    request<import("./types").UserPreferences>(
+      "/api/auth/me/preferences",
+      { method: "PUT", body: JSON.stringify(preferences) }
+    ),
 };
 
 // ─── Recommendations ─────────────────────────────────────────────────────────
 
 export const recommendationsApi = {
-  list: () =>
-    request<{ count: number; recommendations: import("./types").Recommendation[] }>(
-      "/api/recommendations/"
-    ),
+  list: (filters?: {
+    role?: string;
+    level?: string;
+    min_exp?: number | null;
+    max_exp?: number | null;
+    apply_saved_preferences?: boolean;
+  }) => {
+    const params = new URLSearchParams();
+    if (filters?.role !== undefined && filters.role !== "") params.set("role", filters.role);
+    if (filters?.level !== undefined && filters.level !== "") params.set("level", filters.level);
+    if (filters?.min_exp !== undefined && filters.min_exp !== null) params.set("min_exp", String(filters.min_exp));
+    if (filters?.max_exp !== undefined && filters.max_exp !== null) params.set("max_exp", String(filters.max_exp));
+    if (filters?.apply_saved_preferences !== undefined) {
+      params.set("apply_saved_preferences", String(filters.apply_saved_preferences));
+    }
+
+    const qs = params.toString();
+    return request<{ count: number; recommendations: import("./types").Recommendation[] }>(
+      `/api/recommendations/${qs ? `?${qs}` : ""}`
+    );
+  },
 
   detail: (jobId: string) =>
     request<import("./types").RecommendationDetail>(
@@ -264,4 +326,23 @@ export const tailoringApi = {
 
     return await res.blob();
   },
+};
+
+// ─── Company Portals ────────────────────────────────────────────────────────
+
+export const portalsApi = {
+  getCompanies: () =>
+    request<{ count: number; companies: import("./types").CompanyPortal[] }>(
+      "/api/portals/companies"
+    ),
+
+  scan: (payload: {
+    company_ids: string[];
+    role_keyword?: string;
+    location?: string;
+  }) =>
+    request<import("./types").PortalScanResult>("/api/portals/scan", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
 };

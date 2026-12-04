@@ -235,6 +235,11 @@ export function JobDrawer({ job, onClose }: JobDrawerProps) {
               <div className="border-b border-line px-6 py-6 lg:border-b-0 lg:border-r dark:border-line-dark">
                 {/* Meta */}
                 <div className="flex flex-wrap gap-2">
+                  {detail.job_level && (
+                    <span className="flex items-center gap-1.5 rounded border border-signal/30 bg-signal-soft/40 px-2.5 py-1 font-mono text-[11px] uppercase tracking-[0.08em] text-signal dark:border-signal/20 dark:bg-signal-soft-dark/40 dark:text-signal-dark">
+                      Level: {detail.job_level}
+                    </span>
+                  )}
                   {detail.location && (
                     <span className="flex items-center gap-1.5 rounded border border-line px-2.5 py-1 text-[12.5px] text-muted dark:border-line-dark dark:text-muted-dark">
                       <MapPin className="h-3 w-3" />

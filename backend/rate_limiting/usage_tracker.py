@@ -83,13 +83,22 @@ def record_usage(provider: str, requests: int, tokens: int):
     Upserts - creates today's row if it doesn't exist yet, otherwise
     increments it.
     """
-    query = text("""
-        INSERT INTO api_usage (provider, usage_date, requests_used, tokens_used)
-        VALUES (:provider, :usage_date, :requests, :tokens)
-        ON DUPLICATE KEY UPDATE
-            requests_used = requests_used + :requests,
-            tokens_used = tokens_used + :tokens
-    """)
+    if engine.dialect.name == "sqlite":
+        query = text("""
+            INSERT INTO api_usage (provider, usage_date, requests_used, tokens_used)
+            VALUES (:provider, :usage_date, :requests, :tokens)
+            ON CONFLICT(provider, usage_date) DO UPDATE SET
+                requests_used = requests_used + :requests,
+                tokens_used = tokens_used + :tokens
+        """)
+    else:
+        query = text("""
+            INSERT INTO api_usage (provider, usage_date, requests_used, tokens_used)
+            VALUES (:provider, :usage_date, :requests, :tokens)
+            ON DUPLICATE KEY UPDATE
+                requests_used = requests_used + :requests,
+                tokens_used = tokens_used + :tokens
+        """)
 
     with engine.begin() as conn:
         conn.execute(

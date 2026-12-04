@@ -362,13 +362,14 @@ def mark_job_parsed(row_id: int, parsed: dict, embedding_text: str, embedding: l
             "domains": parsed.get("domains", []),
         })
 
+        embedding_set = "embedding = :embedding" if engine.dialect.name == "sqlite" else "embedding = CAST(:embedding AS VECTOR)"
         conn.execute(
-            text("""
+            text(f"""
                 UPDATE jobs
                 SET
                     job_text = :job_text,
                     embedding_text = :embedding_text,
-                    embedding = CAST(:embedding AS VECTOR),
+                    {embedding_set},
                     parsed = TRUE
                 WHERE id = :id
             """),

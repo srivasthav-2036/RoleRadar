@@ -1,0 +1,39 @@
+﻿name: Saved Jobs Reminders
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: saved-job-reminders
+
+jobs:
+  send-reminders:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install reminder dependencies
+        run: pip install requests dotenv pymysql sqlalchemy cryptography
+      - name: Send due reminders
+        env:
+          TIDB_USER: ${{ secrets.TIDB_USER }}
+          TIDB_PASSWORD: ${{ secrets.TIDB_PASSWORD }}
+          TIDB_HOST: ${{ secrets.TIDB_HOST }}
+          TIDB_PORT: ${{ secrets.TIDB_PORT }}
+          TIDB_DATABASE: ${{ secrets.TIDB_DATABASE }}
+          TIDB_CA: backend/certs/isrgrootx1.pem
+          BREVO_API_KEY: ${{ secrets.BREVO_API_KEY }}
+          BREVO_SENDER_EMAIL: ${{ secrets.BREVO_SENDER_EMAIL }}
+          WEBSITE_BASE_URL: ${{ secrets.WEBSITE_BASE_URL }}
+        run: |
+          : "${TIDB_HOST:?Missing TIDB_HOST}" "${TIDB_PASSWORD:?Missing TIDB_PASSWORD}"
+          : "${BREVO_API_KEY:?Missing BREVO_API_KEY}" "${BREVO_SENDER_EMAIL:?Missing BREVO_SENDER_EMAIL}"
+          python -m backend.maintenance.saved_job_reminders
