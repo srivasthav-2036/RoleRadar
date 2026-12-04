@@ -14,6 +14,7 @@ name, so it doesn't compete with jd_parser.py's JD-parsing budget).
 
 import os
 import time
+import logging
 
 import pdfplumber
 from openai import OpenAI
@@ -29,7 +30,7 @@ client = OpenAI(
     base_url="https://api.groq.com/openai/v1",
 )
 
-MODEL = "llama-3.1-8b-instant"
+MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-20b")
 PROVIDER_NAME = "groq_resume_extraction"
 
 # Same confirmed limits as jd_parser.py's llama-3.1-8b-instant usage -
@@ -49,6 +50,24 @@ def _throttle():
     if elapsed < MIN_SECONDS_BETWEEN_CALLS:
         time.sleep(MIN_SECONDS_BETWEEN_CALLS - elapsed)
     _last_call_time = time.time()
+
+
+logger = logging.getLogger(__name__)
+
+def _clean_json_parse(raw_content: str) -> dict:
+    import json
+    import re
+    text = raw_content.strip()
+    if text.startswith("```"):
+        text = re.sub(r"^```(?:json)?\s*", "", text)
+        text = re.sub(r"\s*```$", "", text)
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        match = re.search(r"\{.*\}", text, re.DOTALL)
+        if match:
+            return json.loads(match.group(0))
+        raise
 
 
 def extract_pdf_text(pdf_path: str) -> str:
@@ -115,16 +134,70 @@ Resume text:
 
     _throttle()
 
-    response = client.chat.completions.create(
-        model=MODEL,
-        messages=[{"role": "user", "content": prompt}],
-        response_format={"type": "json_object"},
-    )
+    try:
+        response = client.chat.completions.create(
+            model=MODEL,
+            messages=[
+                {"role": "system", "content": "You are an expert ATS Resume Parser. Always output strictly valid JSON matching the requested schema."},
+                {"role": "user", "content": prompt},
+            ],
+            response_format={"type": "json_object"},
+            max_tokens=4096,
+            temperature=0.1,
+        )
+        content = response.choices[0].message.content
+    except Exception as e:
+        logger.warning("[resume_extract] Constrained JSON generation with %s failed: %s. Retrying...", MODEL, e)
+        fallback_model = "qwen/qwen3.8-27b" if MODEL != "qwen/qwen3.8-27b" else "openai/gpt-oss-120b"
+        response = client.chat.completions.create(
+            model=fallback_model,
+            messages=[
+                {"role": "system", "content": "You are an expert ATS Resume Parser. Output only a raw JSON object matching the requested schema. No markdown formatting."},
+                {"role": "user", "content": prompt},
+            ],
+            max_tokens=4096,
+            temperature=0.1,
+        )
+        content = response.choices[0].message.content
 
     actual_tokens = response.usage.total_tokens if response.usage else estimated_tokens
     record_usage(provider=PROVIDER_NAME, requests=1, tokens=actual_tokens)
 
-    import json
-    parsed = json.loads(response.choices[0].message.content)
+    parsed = _clean_json_parse(content)
 
-    return parsed["resume"], parsed["queries"]
+    # Safely extract resume dict
+    if isinstance(parsed, dict) and "resume" in parsed and isinstance(parsed["resume"], dict):
+        resume_data = parsed["resume"]
+    else:
+        resume_data = parsed if isinstance(parsed, dict) else {}
+
+    # Safely extract search queries
+    raw_queries = None
+    if isinstance(parsed, dict):
+        raw_queries = (
+            parsed.get("queries")
+            or parsed.get("search_queries")
+            or parsed.get("job_search_queries")
+        )
+    if not raw_queries and isinstance(resume_data, dict):
+        raw_queries = resume_data.get("queries") or resume_data.get("search_queries")
+
+    queries = []
+    if isinstance(raw_queries, list):
+        queries = [str(q).strip() for q in raw_queries if str(q).strip()]
+
+    if not queries and isinstance(resume_data, dict):
+        skills = resume_data.get("skills", {})
+        if isinstance(skills, dict):
+            for cat in ["technical", "tools"]:
+                items = skills.get(cat, [])
+                if isinstance(items, list) and items:
+                    queries.append(f"{items[0]} Developer")
+                    if len(items) > 1:
+                        queries.append(f"{items[1]} Engineer")
+                    break
+
+    if not queries:
+        queries = ["Software Engineer", "Full Stack Developer"]
+
+    return resume_data, queries[:5]

@@ -9,6 +9,8 @@ import type { Recommendation } from "@/lib/types";
 interface JobCardProps {
   job: Recommendation;
   onViewDetails: (job: Recommendation) => void;
+  saved: boolean | undefined;
+  onSetSaved: (jobId: string, saved: boolean) => Promise<void>;
 }
 
 function MatchBadge({ match }: { match: string | null }) {
@@ -50,8 +52,21 @@ function formatSalary(
   return `Up to ${fmt(max!)}`;
 }
 
-export function JobCard({ job, onViewDetails }: JobCardProps) {
-  const [saved, setSaved] = useState(false);
+export function JobCard({ job, onViewDetails, saved, onSetSaved }: JobCardProps) {
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+
+  async function toggleSaved() {
+    setSaving(true);
+    setSaveError(null);
+    try {
+      await onSetSaved(job.job_id, !saved);
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : "Could not update saved jobs.");
+    } finally {
+      setSaving(false);
+    }
+  }
 
   const salary = formatSalary(job.salary_min, job.salary_max, job.salary_currency);
 
@@ -73,6 +88,11 @@ export function JobCard({ job, onViewDetails }: JobCardProps) {
       {/* Match label + meta chips */}
       <div className="mt-3 flex flex-wrap items-center gap-1.5">
         <MatchBadge match={job.overall_match} />
+        {job.job_level && (
+          <span className="inline-flex items-center rounded border border-signal/30 bg-signal-soft/40 px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.08em] text-signal dark:border-signal/20 dark:bg-signal-soft-dark/40 dark:text-signal-dark">
+            {job.job_level}
+          </span>
+        )}
         {job.location && (
           <span className="flex items-center gap-1 rounded border border-line px-1.5 py-0.5 text-[11px] text-muted dark:border-line-dark dark:text-muted-dark">
             <MapPin className="h-2.5 w-2.5" />
@@ -153,10 +173,13 @@ export function JobCard({ job, onViewDetails }: JobCardProps) {
 
         {/* Save */}
         <button
-          onClick={() => setSaved((v) => !v)}
-          aria-label={saved ? "Unsave job" : "Save job"}
+          onClick={toggleSaved}
+          disabled={saving || saved === undefined}
+          aria-label="Save job"
+          aria-pressed={Boolean(saved)}
+          title={saved ? "Unsave job" : "Save job"}
           className={cn(
-            "flex h-9 w-9 items-center justify-center rounded-lg border transition-colors",
+            "flex h-9 w-9 items-center justify-center rounded-lg border transition-colors disabled:opacity-50",
             saved
               ? "border-signal/30 bg-signal-soft text-signal dark:bg-signal-soft-dark"
               : "border-line text-muted hover:border-ink/30 hover:text-ink dark:border-line-dark dark:text-muted-dark dark:hover:border-ink-dark/30 dark:hover:text-ink-dark"
@@ -165,6 +188,7 @@ export function JobCard({ job, onViewDetails }: JobCardProps) {
           <Bookmark className="h-3.5 w-3.5" strokeWidth={saved ? 2.5 : 1.75} />
         </button>
       </div>
+      {saveError && <p role="alert" className="mt-2 text-sm text-red-600 dark:text-red-400">{saveError}</p>}
     </div>
   );
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import {
   Sparkles,
   BarChart2,
@@ -13,14 +14,20 @@ import {
   X,
   MapPin,
   Briefcase,
+  GraduationCap,
+  Sparkles as SparklesIcon,
+  RotateCcw,
   Sunrise,
   Sun,
   MoonStar,
+  Building2,
+  ChevronRight,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { dashboardApi, recommendationsApi, ApiError } from "@/lib/api";
 import { StatCard } from "@/components/stat-card";
 import { JobCard } from "@/components/job-card";
+import { savedJobsApi } from "@/lib/api";
 import { JobDrawer } from "@/components/job-drawer";
 import { ActivityTimeline } from "@/components/activity-timeline";
 import { SkillGalaxy } from "@/components/skill-galaxy";
@@ -114,20 +121,33 @@ function formatTimeBadge(date: Date): string {
 
 // ─── Filter types ─────────────────────────────────────────────────────────────
 
-
-type QuickFilter = "all" | "excellent" | "good" | "remote";
+type QuickFilter = "all" | "fresher" | "senior" | "excellent" | "remote";
 
 const QUICK_FILTERS: { id: QuickFilter; label: string }[] = [
   { id: "all", label: "All" },
-  { id: "excellent", label: "Excellent" },
-  { id: "good", label: "Good" },
+  { id: "fresher", label: "Fresher" },
+  { id: "senior", label: "Senior" },
+  { id: "excellent", label: "90%+" },
   { id: "remote", label: "Remote" },
+];
+
+const LEVEL_OPTIONS = [
+  { id: "all", label: "All Levels" },
+  { id: "fresher", label: "Fresher (0-1y)" },
+  { id: "junior", label: "Junior (1-3y)" },
+  { id: "mid", label: "Mid (3-5y)" },
+  { id: "senior", label: "Senior (5-8y)" },
+  { id: "lead", label: "Lead (8+y)" },
 ];
 
 // Employment type options matching backend values
 const EMPLOYMENT_TYPES = ["Full-time", "Part-time", "Contract", "Internship", "Freelance"];
 
 interface MoreFilters {
+  role: string;
+  level: string;
+  minExp: string;
+  maxExp: string;
   employmentType: string;
   location: string;
 }
@@ -139,11 +159,15 @@ function MoreFiltersDropdown({
   onClose,
   filters,
   onChange,
+  onApplySavedPreferences,
+  hasSavedPreferences,
 }: {
   open: boolean;
   onClose: () => void;
   filters: MoreFilters;
   onChange: (f: MoreFilters) => void;
+  onApplySavedPreferences?: () => void;
+  hasSavedPreferences?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
 
@@ -158,25 +182,127 @@ function MoreFiltersDropdown({
 
   if (!open) return null;
 
-  const hasActive = filters.employmentType !== "" || filters.location !== "";
+  const hasActive =
+    filters.role !== "" ||
+    filters.level !== "all" ||
+    filters.minExp !== "" ||
+    filters.maxExp !== "" ||
+    filters.employmentType !== "" ||
+    filters.location !== "";
 
   return (
     <div
       ref={ref}
-      className="absolute right-0 top-full z-30 mt-2 w-72 rounded-xl border border-line bg-surface p-4 shadow-card-hover dark:border-line-dark dark:bg-surface-dark"
+      className="absolute right-0 top-full z-30 mt-2 w-80 max-h-[85vh] overflow-y-auto rounded-xl border border-line bg-surface p-4 shadow-card-hover dark:border-line-dark dark:bg-surface-dark sm:w-96"
     >
       <div className="mb-3 flex items-center justify-between">
-        <p className="font-display text-[13px] font-medium text-ink dark:text-ink-dark">
-          More Filters
+        <p className="font-display text-[13.5px] font-medium text-ink dark:text-ink-dark">
+          Advanced Filters
         </p>
-        {hasActive && (
-          <button
-            onClick={() => onChange({ employmentType: "", location: "" })}
-            className="text-[11.5px] text-muted underline-offset-2 hover:text-danger hover:underline dark:text-muted-dark"
-          >
-            Clear all
-          </button>
-        )}
+        <div className="flex items-center gap-2">
+          {hasSavedPreferences && onApplySavedPreferences && (
+            <button
+              onClick={onApplySavedPreferences}
+              className="flex items-center gap-1 rounded bg-signal-soft px-2 py-0.5 text-[11px] font-medium text-signal hover:bg-signal-soft/80 dark:bg-signal-soft-dark dark:text-signal-dark"
+            >
+              <SparklesIcon className="h-2.5 w-2.5" />
+              Use saved
+            </button>
+          )}
+          {hasActive && (
+            <button
+              onClick={() =>
+                onChange({
+                  role: "",
+                  level: "all",
+                  minExp: "",
+                  maxExp: "",
+                  employmentType: "",
+                  location: "",
+                })
+              }
+              className="text-[11.5px] text-muted underline-offset-2 hover:text-danger hover:underline dark:text-muted-dark"
+            >
+              Clear all
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Role filter */}
+      <div className="mb-3">
+        <label className="mb-1.5 flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.12em] text-muted dark:text-muted-dark">
+          <Briefcase className="h-3 w-3" />
+          Target Role / Keyword
+        </label>
+        <input
+          type="text"
+          placeholder="e.g. Machine Learning, Frontend, Data…"
+          value={filters.role}
+          onChange={(e) => onChange({ ...filters, role: e.target.value })}
+          className="w-full rounded-lg border border-line bg-paper px-3 py-2 text-[12.5px] text-ink placeholder:text-muted focus:border-ink/30 focus:outline-none dark:border-line-dark dark:bg-paper-dark dark:text-ink-dark dark:placeholder:text-muted-dark"
+        />
+      </div>
+
+      {/* Experience Level */}
+      <div className="mb-3">
+        <label className="mb-1.5 flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.12em] text-muted dark:text-muted-dark">
+          <GraduationCap className="h-3 w-3" />
+          Seniority Level
+        </label>
+        <div className="grid grid-cols-3 gap-1.5">
+          {LEVEL_OPTIONS.map((lvl) => (
+            <button
+              key={lvl.id}
+              onClick={() => onChange({ ...filters, level: lvl.id })}
+              className={`rounded-lg border px-2 py-1 text-center text-[11px] font-medium transition-colors ${
+                filters.level === lvl.id
+                  ? "border-signal bg-signal-soft text-signal dark:bg-signal-soft-dark dark:text-signal-dark"
+                  : "border-line text-muted hover:border-ink/30 hover:text-ink dark:border-line-dark dark:text-muted-dark"
+              }`}
+            >
+              {lvl.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Experience in Years (Min / Max) */}
+      <div className="mb-3">
+        <label className="mb-1.5 flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.12em] text-muted dark:text-muted-dark">
+          <SparklesIcon className="h-3 w-3" />
+          Experience in Years
+        </label>
+        <div className="grid grid-cols-2 gap-2">
+          <div>
+            <span className="mb-1 block text-[10.5px] text-muted dark:text-muted-dark">
+              Min Years
+            </span>
+            <input
+              type="number"
+              min="0"
+              max="30"
+              placeholder="0 (Fresher)"
+              value={filters.minExp}
+              onChange={(e) => onChange({ ...filters, minExp: e.target.value })}
+              className="w-full rounded-lg border border-line bg-paper px-2.5 py-1.5 text-[12px] text-ink placeholder:text-muted focus:border-ink/30 focus:outline-none dark:border-line-dark dark:bg-paper-dark dark:text-ink-dark dark:placeholder:text-muted-dark"
+            />
+          </div>
+          <div>
+            <span className="mb-1 block text-[10.5px] text-muted dark:text-muted-dark">
+              Max Years
+            </span>
+            <input
+              type="number"
+              min="0"
+              max="30"
+              placeholder="e.g. 2"
+              value={filters.maxExp}
+              onChange={(e) => onChange({ ...filters, maxExp: e.target.value })}
+              className="w-full rounded-lg border border-line bg-paper px-2.5 py-1.5 text-[12px] text-ink placeholder:text-muted focus:border-ink/30 focus:outline-none dark:border-line-dark dark:bg-paper-dark dark:text-ink-dark dark:placeholder:text-muted-dark"
+            />
+          </div>
+        </div>
       </div>
 
       {/* Location filter */}
@@ -187,10 +313,10 @@ function MoreFiltersDropdown({
         </label>
         <input
           type="text"
-          placeholder="e.g. London, Bangalore…"
+          placeholder="e.g. London, Bangalore, Remote…"
           value={filters.location}
           onChange={(e) => onChange({ ...filters, location: e.target.value })}
-          className="w-full rounded-lg border border-line bg-paper py-2 px-3 text-[12.5px] text-ink placeholder:text-muted focus:border-ink/30 focus:outline-none dark:border-line-dark dark:bg-paper-dark dark:text-ink-dark dark:placeholder:text-muted-dark"
+          className="w-full rounded-lg border border-line bg-paper px-3 py-2 text-[12.5px] text-ink placeholder:text-muted focus:border-ink/30 focus:outline-none dark:border-line-dark dark:bg-paper-dark dark:text-ink-dark dark:placeholder:text-muted-dark"
         />
       </div>
 
@@ -230,6 +356,28 @@ function MoreFiltersDropdown({
 export default function DashboardPage() {
   const { user } = useAuth();
   const { triggerRefresh } = usePipelineStatus();
+  const [savedIds, setSavedIds] = useState<Set<string>>();
+  const [savedJobsError, setSavedJobsError] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    savedJobsApi.list().then(({ jobs }) => {
+      if (active) setSavedIds(new Set(jobs.map(({ job_id }) => job_id)));
+    }).catch(() => {
+      if (active) setSavedJobsError(true);
+    });
+    return () => { active = false; };
+  }, []);
+
+  async function setJobSaved(jobId: string, saved: boolean) {
+    await savedJobsApi.setSaved(jobId, saved);
+    setSavedIds((current) => {
+      const next = new Set(current);
+      if (saved) next.add(jobId);
+      else next.delete(jobId);
+      return next;
+    });
+  }
 
   // Stats
   const [stats, setStats] = useState<DashboardStats | null>(null);
@@ -256,9 +404,41 @@ export default function DashboardPage() {
   const [activeFilter, setActiveFilter] = useState<QuickFilter>("all");
   const [moreFiltersOpen, setMoreFiltersOpen] = useState(false);
   const [moreFilters, setMoreFilters] = useState<MoreFilters>({
+    role: "",
+    level: "all",
+    minExp: "",
+    maxExp: "",
     employmentType: "",
     location: "",
   });
+
+  const hasSavedPreferences = Boolean(
+    user?.preferences &&
+      (user.preferences.target_role ||
+        user.preferences.experience_level !== "all" ||
+        user.preferences.min_experience_years !== null ||
+        user.preferences.max_experience_years !== null)
+  );
+
+  const handleApplySavedPreferences = useCallback(() => {
+    if (user?.preferences) {
+      setMoreFilters((prev) => ({
+        ...prev,
+        role: user.preferences?.target_role ?? "",
+        level: user.preferences?.experience_level ?? "all",
+        minExp:
+          user.preferences?.min_experience_years !== null &&
+          user.preferences?.min_experience_years !== undefined
+            ? String(user.preferences.min_experience_years)
+            : "",
+        maxExp:
+          user.preferences?.max_experience_years !== null &&
+          user.preferences?.max_experience_years !== undefined
+            ? String(user.preferences.max_experience_years)
+            : "",
+      }));
+    }
+  }, [user?.preferences]);
 
   const fetchStats = useCallback(async () => {
     setStatsLoading(true);
@@ -344,34 +524,150 @@ export default function DashboardPage() {
     }
   }
 
-  // Filter + search — exact match against backend values
+  // Filter + search
   const filteredJobs = jobs.filter((job) => {
+    const titleLow = job.title.toLowerCase();
+    const companyLow = job.company.toLowerCase();
+    const levelLow = (job.standard_level ?? job.job_level ?? "").toLowerCase();
+    const skillsLow = (job.matched_skills ?? []).join(" ").toLowerCase();
+
+    // 1. Search Query: title, company, skills
     const matchesSearch =
       !searchQuery ||
-      job.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      job.company.toLowerCase().includes(searchQuery.toLowerCase());
+      titleLow.includes(searchQuery.toLowerCase()) ||
+      companyLow.includes(searchQuery.toLowerCase()) ||
+      skillsLow.includes(searchQuery.toLowerCase());
 
-    // Quick filters — exact string comparison with backend overall_match values
+    // 2. Quick Filters: all, fresher, senior, excellent (90%+), remote
     const matchesQuickFilter =
       activeFilter === "all" ||
-      (activeFilter === "excellent" && job.overall_match === "Excellent Match") ||
-      (activeFilter === "good" && job.overall_match === "Good Match") ||
-      (activeFilter === "remote" && job.location?.toLowerCase().includes("remote"));
+      (activeFilter === "fresher" &&
+        (levelLow.includes("fresher") ||
+          levelLow.includes("intern") ||
+          levelLow.includes("junior") ||
+          job.experience_years_min === 0)) ||
+      (activeFilter === "senior" &&
+        (levelLow.includes("senior") ||
+          levelLow.includes("lead") ||
+          (job.experience_years_min !== null &&
+            job.experience_years_min !== undefined &&
+            job.experience_years_min >= 4))) ||
+      (activeFilter === "excellent" &&
+        (job.overall_match === "Excellent Match" || job.score >= 85)) ||
+      (activeFilter === "remote" &&
+        job.location?.toLowerCase().includes("remote"));
 
-    // More filters
+    // 3. More Filters: Target Role
+    const matchesRole =
+      !moreFilters.role.trim() ||
+      moreFilters.role
+        .toLowerCase()
+        .split(" ")
+        .filter((tok) => tok.length >= 2)
+        .some(
+          (tok) =>
+            titleLow.includes(tok) ||
+            levelLow.includes(tok) ||
+            skillsLow.includes(tok) ||
+            companyLow.includes(tok)
+        );
+
+    // 4. More Filters: Experience Level
+    let matchesLevel = true;
+    if (moreFilters.level && moreFilters.level !== "all") {
+      const targetLvl = moreFilters.level.toLowerCase();
+      const stdLvl = (job.standard_level ?? "").toLowerCase();
+      const minYears = job.experience_years_min;
+
+      if (targetLvl === "fresher") {
+        matchesLevel =
+          stdLvl === "fresher" ||
+          (minYears !== null && minYears !== undefined && minYears <= 1) ||
+          stdLvl === "junior";
+      } else if (targetLvl === "junior") {
+        matchesLevel =
+          stdLvl === "junior" ||
+          stdLvl === "fresher" ||
+          (minYears !== null && minYears !== undefined && minYears <= 2);
+      } else if (targetLvl === "mid") {
+        matchesLevel =
+          stdLvl === "mid" ||
+          (minYears !== null &&
+            minYears !== undefined &&
+            minYears >= 2 &&
+            minYears <= 6);
+      } else if (targetLvl === "senior") {
+        matchesLevel =
+          stdLvl === "senior" ||
+          stdLvl === "lead" ||
+          (minYears !== null && minYears !== undefined && minYears >= 4);
+      } else if (targetLvl === "lead") {
+        matchesLevel =
+          stdLvl === "lead" ||
+          (minYears !== null && minYears !== undefined && minYears >= 7);
+      }
+    }
+
+    // 5. More Filters: Experience in Years (Min & Max)
+    let matchesMinExp = true;
+    if (moreFilters.minExp.trim() !== "") {
+      const minYearsReq = Number(moreFilters.minExp);
+      if (!isNaN(minYearsReq)) {
+        if (
+          job.experience_years_max !== null &&
+          job.experience_years_max !== undefined &&
+          job.experience_years_max < minYearsReq
+        ) {
+          matchesMinExp = false;
+        }
+      }
+    }
+
+    let matchesMaxExp = true;
+    if (moreFilters.maxExp.trim() !== "") {
+      const maxYearsReq = Number(moreFilters.maxExp);
+      if (!isNaN(maxYearsReq)) {
+        if (
+          job.experience_years_min !== null &&
+          job.experience_years_min !== undefined &&
+          job.experience_years_min > maxYearsReq
+        ) {
+          matchesMaxExp = false;
+        }
+      }
+    }
+
+    // 6. More Filters: Employment type
     const matchesEmployment =
       !moreFilters.employmentType ||
-      job.employment_type?.toLowerCase().includes(moreFilters.employmentType.toLowerCase());
+      job.employment_type
+        ?.toLowerCase()
+        .includes(moreFilters.employmentType.toLowerCase());
 
+    // 7. More Filters: Location
     const matchesLocation =
       !moreFilters.location ||
       job.location?.toLowerCase().includes(moreFilters.location.toLowerCase());
 
-    return matchesSearch && matchesQuickFilter && matchesEmployment && matchesLocation;
+    return (
+      matchesSearch &&
+      matchesQuickFilter &&
+      matchesRole &&
+      matchesLevel &&
+      matchesMinExp &&
+      matchesMaxExp &&
+      matchesEmployment &&
+      matchesLocation
+    );
   });
 
   const hasMoreFiltersActive =
-    moreFilters.employmentType !== "" || moreFilters.location !== "";
+    moreFilters.role !== "" ||
+    moreFilters.level !== "all" ||
+    moreFilters.minExp !== "" ||
+    moreFilters.maxExp !== "" ||
+    moreFilters.employmentType !== "" ||
+    moreFilters.location !== "";
 
   // Live clock — updates every minute
   const [now, setNow] = useState(() => new Date());
@@ -483,6 +779,37 @@ export default function DashboardPage() {
           </div>
         )}
 
+        {/* ── Company Portals Scanner Banner ── */}
+        <div className="mb-8 relative overflow-hidden rounded-2xl border border-accent/25 bg-gradient-to-r from-accent/[0.08] via-surface to-surface p-5 dark:border-accent/30 dark:from-accent/[0.12] dark:via-surface-dark dark:to-surface-dark shadow-sm">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-3.5">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-accent text-white shadow-md shadow-accent/25">
+                <Building2 className="h-5 w-5" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h3 className="text-sm font-bold text-ink dark:text-ink-dark">
+                    Scan Specific Company Portals
+                  </h3>
+                  <span className="rounded-full bg-accent/15 px-2 py-0.5 text-[10px] font-bold text-accent">
+                    New Feature
+                  </span>
+                </div>
+                <p className="mt-1 text-xs text-muted dark:text-muted-dark max-w-xl">
+                  Target 30 leading company career portals directly — including Google, Anthropic, Nvidia, Microsoft, Amazon, OpenAI, TCS, and JPMC.
+                </p>
+              </div>
+            </div>
+            <Link
+              href="/dashboard/portals"
+              className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-accent px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition-all hover:bg-accent/90"
+            >
+              <span>Explore 30 Portals</span>
+              <ChevronRight className="h-4 w-4" />
+            </Link>
+          </div>
+        </div>
+
         {/* ── Main grid: jobs + right panel ── */}
         {/* On mobile: right panel widgets appear ABOVE job list; on lg+: side by side */}
         <div className="flex flex-col gap-8 lg:grid lg:grid-cols-[1fr_296px]">
@@ -562,7 +889,14 @@ export default function DashboardPage() {
                     More
                     {hasMoreFiltersActive && (
                       <span className="ml-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-paper text-[9px] font-bold text-ink dark:bg-paper-dark dark:text-ink-dark">
-                        {[moreFilters.employmentType, moreFilters.location].filter(Boolean).length}
+                        {[
+                          moreFilters.role,
+                          moreFilters.level !== "all" ? moreFilters.level : "",
+                          moreFilters.minExp,
+                          moreFilters.maxExp,
+                          moreFilters.employmentType,
+                          moreFilters.location,
+                        ].filter(Boolean).length}
                       </span>
                     )}
                   </button>
@@ -571,13 +905,25 @@ export default function DashboardPage() {
                     onClose={() => setMoreFiltersOpen(false)}
                     filters={moreFilters}
                     onChange={setMoreFilters}
+                    hasSavedPreferences={hasSavedPreferences}
+                    onApplySavedPreferences={handleApplySavedPreferences}
                   />
                 </div>
 
                 {/* Clear more filters if active */}
                 {hasMoreFiltersActive && (
                   <button
-                    onClick={() => setMoreFilters({ employmentType: "", location: "" })}
+                    onClick={() =>
+                      setMoreFilters({
+                        role: "",
+                        level: "all",
+                        minExp: "",
+                        maxExp: "",
+                        employmentType: "",
+                        location: "",
+                      })
+                    }
+                    title="Clear all filters"
                     className="flex h-7 w-7 items-center justify-center rounded-full border border-line text-muted hover:border-danger/30 hover:text-danger dark:border-line-dark dark:text-muted-dark"
                   >
                     <X className="h-3 w-3" />
@@ -585,6 +931,53 @@ export default function DashboardPage() {
                 )}
               </div>
             </div>
+
+            {/* Active filter summary pill */}
+            {hasMoreFiltersActive && (
+              <div className="mb-4 flex flex-wrap items-center gap-2 rounded-lg border border-line bg-surface px-3.5 py-2 text-[12px] text-muted dark:border-line-dark dark:bg-surface-dark dark:text-muted-dark">
+                <span className="font-medium text-ink dark:text-ink-dark">Active filters:</span>
+                {moreFilters.role && (
+                  <span className="rounded bg-paper px-2 py-0.5 font-mono text-[11px] text-ink dark:bg-paper-dark dark:text-ink-dark">
+                    Role: <strong>{moreFilters.role}</strong>
+                  </span>
+                )}
+                {moreFilters.level !== "all" && (
+                  <span className="rounded bg-paper px-2 py-0.5 font-mono text-[11px] capitalize text-ink dark:bg-paper-dark dark:text-ink-dark">
+                    Level: <strong>{moreFilters.level}</strong>
+                  </span>
+                )}
+                {(moreFilters.minExp || moreFilters.maxExp) && (
+                  <span className="rounded bg-paper px-2 py-0.5 font-mono text-[11px] text-ink dark:bg-paper-dark dark:text-ink-dark">
+                    Exp: <strong>{moreFilters.minExp || "0"} - {moreFilters.maxExp || "any"} yrs</strong>
+                  </span>
+                )}
+                {moreFilters.location && (
+                  <span className="rounded bg-paper px-2 py-0.5 text-ink dark:bg-paper-dark dark:text-ink-dark">
+                    Location: <strong>{moreFilters.location}</strong>
+                  </span>
+                )}
+                {moreFilters.employmentType && (
+                  <span className="rounded bg-paper px-2 py-0.5 text-ink dark:bg-paper-dark dark:text-ink-dark">
+                    Type: <strong>{moreFilters.employmentType}</strong>
+                  </span>
+                )}
+                <button
+                  onClick={() =>
+                    setMoreFilters({
+                      role: "",
+                      level: "all",
+                      minExp: "",
+                      maxExp: "",
+                      employmentType: "",
+                      location: "",
+                    })
+                  }
+                  className="ml-auto text-[11.5px] font-medium text-danger hover:underline"
+                >
+                  Clear all
+                </button>
+              </div>
+            )}
 
             {/* Job cards */}
             {jobsLoading ? (
@@ -640,7 +1033,14 @@ export default function DashboardPage() {
                       onClick={() => {
                         setSearchQuery("");
                         setActiveFilter("all");
-                        setMoreFilters({ employmentType: "", location: "" });
+                        setMoreFilters({
+                          role: "",
+                          level: "all",
+                          minExp: "",
+                          maxExp: "",
+                          employmentType: "",
+                          location: "",
+                        });
                       }}
                       className="mt-4 text-[13px] text-muted underline-offset-2 hover:underline dark:text-muted-dark"
                     >
@@ -652,7 +1052,13 @@ export default function DashboardPage() {
             ) : (
               <div className="grid gap-4 md:grid-cols-2">
                 {filteredJobs.map((job) => (
-                  <JobCard key={job.job_id} job={job} onViewDetails={setSelectedJob} />
+                  <JobCard
+                    key={job.job_id}
+                    job={job}
+                    onViewDetails={setSelectedJob}
+                    saved={savedIds?.has(job.job_id)}
+                    onSetSaved={setJobSaved}
+                  />
                 ))}
               </div>
             )}
@@ -663,6 +1069,7 @@ export default function DashboardPage() {
       </div>
 
       {/* Job detail drawer */}
+      {savedJobsError && <p role="alert" className="text-sm text-red-600 dark:text-red-400">Could not load bookmarks. Refresh the page to retry.</p>}
       <JobDrawer job={selectedJob} onClose={() => setSelectedJob(null)} />
 
       {/* Footer */}

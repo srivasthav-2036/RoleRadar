@@ -11,6 +11,7 @@ in) + password_hash. Two tables involved:
       codebase)
 """
 
+import json
 import uuid
 
 from sqlalchemy import text
@@ -147,3 +148,79 @@ def set_notification_preference(user_id: str, enabled: bool) -> None:
             """),
             {"val": 1 if enabled else 0, "user_id": user_id},
         )
+
+
+DEFAULT_PREFERENCES = {
+    "target_role": "",
+    "experience_level": "all",
+    "min_experience_years": None,
+    "max_experience_years": None,
+}
+
+
+def get_user_preferences(user_id: str) -> dict:
+    """
+    Returns the user's saved job preferences dictionary.
+    Keys:
+        - target_role: str (e.g. "Software Engineer" or "")
+        - experience_level: str ("all", "fresher", "junior", "mid", "senior", "lead")
+        - min_experience_years: int | None
+        - max_experience_years: int | None
+    """
+    with engine.connect() as conn:
+        row = conn.execute(
+            text("SELECT preferences FROM users WHERE user_id = :user_id"),
+            {"user_id": user_id},
+        ).fetchone()
+
+    prefs = dict(DEFAULT_PREFERENCES)
+    if row and row.preferences:
+        try:
+            stored = json.loads(row.preferences)
+            if isinstance(stored, dict):
+                prefs.update(stored)
+        except Exception:
+            pass
+    return prefs
+
+
+def set_user_preferences(user_id: str, preferences: dict) -> dict:
+    """
+    Validates and updates user preferences in the database.
+    Returns the sanitized preferences dict.
+    """
+    raw_min = preferences.get("min_experience_years")
+    raw_max = preferences.get("max_experience_years")
+
+    min_years = None
+    if raw_min is not None and str(raw_min).strip() != "":
+        try:
+            min_years = int(raw_min)
+        except (ValueError, TypeError):
+            min_years = None
+
+    max_years = None
+    if raw_max is not None and str(raw_max).strip() != "":
+        try:
+            max_years = int(raw_max)
+        except (ValueError, TypeError):
+            max_years = None
+
+    sanitized = {
+        "target_role": str(preferences.get("target_role") or "").strip(),
+        "experience_level": str(preferences.get("experience_level") or "all").strip().lower(),
+        "min_experience_years": min_years,
+        "max_experience_years": max_years,
+    }
+
+    with engine.begin() as conn:
+        conn.execute(
+            text("""
+                UPDATE users
+                SET preferences = :prefs
+                WHERE user_id = :user_id
+            """),
+            {"prefs": json.dumps(sanitized), "user_id": user_id},
+        )
+
+    return sanitized

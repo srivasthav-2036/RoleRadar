@@ -240,6 +240,12 @@ python -m backend.maintenance.scheduled_run
 
 This does the full cycle: fetch jobs → generate recommendations → send emails.
 
+## Saved Jobs Reminders
+
+Bookmark a recommendation to keep it in **Saved Jobs**. Enable email reminders on that page and choose daily, weekly, or every two weeks. Reminders go to the account email address when there are saved roles.
+
+The **Saved Jobs Reminders** GitHub Actions workflow checks for due reminders hourly. It uses the existing TiDB and Brevo secrets, and `WEBSITE_BASE_URL` adds a link to Saved Jobs in the email. For a manual check against the configured database, run `python -m backend.maintenance.saved_job_reminders` from the project root.
+
 ---
 
 ## API Endpoints
