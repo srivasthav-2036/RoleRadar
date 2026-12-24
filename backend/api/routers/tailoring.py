@@ -14,6 +14,7 @@ recommended to them.
 """
 
 import os
+import tempfile
 import uuid
 
 from fastapi import APIRouter, HTTPException, Depends
@@ -28,7 +29,7 @@ from backend.auth.dependencies import get_current_user
 
 router = APIRouter()
 
-OUTPUT_DIR = "/tmp/roleradar_resumes"
+OUTPUT_DIR = os.path.join(tempfile.gettempdir(), "roleradar_resumes")
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 
 

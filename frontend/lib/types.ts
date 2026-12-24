@@ -1,10 +1,18 @@
 // ─── Shared TypeScript Types for RoleRadar ───────────────────────────────────
 
+export interface UserPreferences {
+  target_role: string;
+  experience_level: string; // "all" | "fresher" | "junior" | "mid" | "senior" | "lead"
+  min_experience_years: number | null;
+  max_experience_years: number | null;
+}
+
 export interface User {
   user_id: string;
   email: string;
   name: string | null;
   email_notifications: boolean;
+  preferences?: UserPreferences;
 }
 
 // Job card list item (lean, from GET /api/recommendations/)
@@ -19,6 +27,10 @@ export interface Recommendation {
   salary_currency: string | null;
   experience_required: string | null;
   employment_type: string | null;
+  job_level?: string | null;
+  standard_level?: string | null;
+  experience_years_min?: number | null;
+  experience_years_max?: number | null;
   score: number;
   overall_match: string | null; // "Excellent Match" | "Good Match" | "Average Match" | "Weak Match"
   matched_skills: string[];
@@ -40,6 +52,10 @@ export interface RecommendationDetail {
   experience_required: string | null;
   education_required: string | null;
   employment_type: string | null;
+  job_level?: string | null;
+  standard_level?: string | null;
+  experience_years_min?: number | null;
+  experience_years_max?: number | null;
   score: number;
   has_tailored_resume: boolean;
   // AI match breakdown — read directly from backend, never recomputed
@@ -96,6 +112,25 @@ export interface DashboardStats {
 export interface SkillFrequency {
   skill: string;
   count: number;
+}
+
+export interface CompanyPortal {
+  id: string;
+  name: string;
+  category: string;
+  description: string;
+  careers_url: string;
+  job_count?: number;
+}
+
+export interface PortalScanResult {
+  success: boolean;
+  scanned_count: number;
+  companies: string[];
+  jobs_found: number;
+  new_jobs_stored: number;
+  jobs: Recommendation[];
+  message: string;
 }
 
 export interface ResumeData {

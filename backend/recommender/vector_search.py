@@ -31,6 +31,9 @@ def search_similar_jobs(
         "limit": top_k,
     }
 
+    is_sqlite = engine.dialect.name == "sqlite"
+    vec_call = "VEC_COSINE_DISTANCE(embedding, :embedding)" if is_sqlite else "VEC_COSINE_DISTANCE(embedding, CAST(:embedding AS VECTOR))"
+
     if exclude_job_ids:
 
         placeholders = []
@@ -48,10 +51,7 @@ def search_similar_jobs(
                 company,
                 job_text,
 
-                VEC_COSINE_DISTANCE(
-                    embedding,
-                    CAST(:embedding AS VECTOR)
-                ) AS distance
+                {vec_call} AS distance
 
 
             FROM jobs
@@ -66,7 +66,7 @@ def search_similar_jobs(
 
     else:
 
-        sql = text("""
+        sql = text(f"""
             SELECT
 
                 job_id,
@@ -74,10 +74,7 @@ def search_similar_jobs(
                 company,
                 job_text,
 
-                VEC_COSINE_DISTANCE(
-                    embedding,
-                    CAST(:embedding AS VECTOR)
-                ) AS distance
+                {vec_call} AS distance
 
             FROM jobs
 

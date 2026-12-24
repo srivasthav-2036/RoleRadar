@@ -60,7 +60,7 @@ client = OpenAI(
     base_url="https://api.groq.com/openai/v1",
 )
 
-MODEL         = "llama-3.1-8b-instant"
+MODEL         = os.getenv("GROQ_MODEL_FOR_SEMANTIC_MATCHING", os.getenv("GROQ_MODEL", "openai/gpt-oss-20b"))
 PROVIDER_NAME = "groq_semantic_matching"
 
 # Confirmed free-tier limits for llama-3.1-8b-instant (Groq console).
@@ -255,23 +255,37 @@ def _call_groq(
     _throttle.wait_for_capacity(estimated_total)
 
     def _do_call() -> str:
-        response = client.chat.completions.create(
-            model=MODEL,
-            messages=[
-                {"role": "system", "content": system_prompt},
-                {"role": "user",   "content": user_prompt},
-            ],
-            response_format={"type": "json_object"},
-        )
-        actual_tokens = (
-            response.usage.total_tokens if response.usage else estimated_total
-        )
-        _throttle.record_call(actual_tokens)
-        record_usage(provider=PROVIDER_NAME, requests=1, tokens=actual_tokens)
-        logger.debug(
-            "[matcher] Groq call succeeded (tokens=%d)", actual_tokens
-        )
-        return response.choices[0].message.content
+        models_to_try = [MODEL]
+        alt = "openai/gpt-oss-120b" if "qwen" in MODEL.lower() else "qwen/qwen3.8-27b"
+        if alt not in models_to_try:
+            models_to_try.append(alt)
+
+        last_err = None
+        for m in models_to_try:
+            try:
+                response = client.chat.completions.create(
+                    model=m,
+                    messages=[
+                        {"role": "system", "content": system_prompt},
+                        {"role": "user",   "content": user_prompt},
+                    ],
+                    response_format={"type": "json_object"},
+                    max_tokens=4096,
+                    temperature=0.1,
+                )
+                actual_tokens = (
+                    response.usage.total_tokens if response.usage else estimated_total
+                )
+                _throttle.record_call(actual_tokens)
+                record_usage(provider=PROVIDER_NAME, requests=1, tokens=actual_tokens)
+                logger.debug(
+                    "[matcher] Groq call succeeded with %s (tokens=%d)", m, actual_tokens
+                )
+                return response.choices[0].message.content
+            except Exception as e:
+                logger.warning("[matcher] Groq call failed on model %s: %s", m, e)
+                last_err = e
+        raise last_err
 
     return _throttle.call_with_retry(_do_call)
 

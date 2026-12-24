@@ -279,9 +279,12 @@ def send_welcome_email(to_email: str):
 def send_otp_email(to_email: str, otp_code: str) -> None:
     """
     Sends a 6-digit OTP verification email during registration.
-    The otp_code is embedded in the email body. This function does NOT
-    log the OTP value — only success/failure status is printed.
+    The otp_code is embedded in the email body.
     """
+    print(f"\n==================================================")
+    print(f" [OTP VERIFICATION CODE] for {to_email}: {otp_code}")
+    print(f"==================================================\n", flush=True)
+
     if not BREVO_API_KEY or not SENDER_EMAIL:
         print("[email_sender] Skipping OTP email — Brevo not configured.")
         return
@@ -374,3 +377,35 @@ def send_otp_email(to_email: str, otp_code: str) -> None:
     except Exception as e:
         print(f"[email_sender] Error sending OTP email: {e}")
 
+
+
+def send_saved_jobs_email(to_email: str, jobs: list[dict]) -> None:
+    if not BREVO_API_KEY or not SENDER_EMAIL:
+        raise RuntimeError("Brevo credentials are required for saved jobs reminders.")
+
+    lines = ["Here are your saved roles on RoleRadar:", ""]
+    for job in jobs[:MAX_DISPLAY]:
+        lines.append(f"{job['title']} at {job['company']}")
+        apply_url = job.get("apply_url")
+        if isinstance(apply_url, str) and apply_url.lower().startswith(("http://", "https://")):
+            lines.append(apply_url)
+        lines.append("")
+    remaining = len(jobs) - MAX_DISPLAY
+    if remaining > 0:
+        lines.append(f"You have {remaining} more saved roles.")
+    lines.append("Open Saved Jobs in RoleRadar to view all roles or manage reminders.")
+    if WEBSITE_BASE_URL:
+        lines.append(f"{WEBSITE_BASE_URL.rstrip('/')}/dashboard/saved-jobs")
+
+    response = requests.post(
+        BREVO_SEND_URL,
+        json={
+            "sender": {"name": SENDER_NAME, "email": SENDER_EMAIL},
+            "to": [{"email": to_email}],
+            "subject": "Your saved jobs on RoleRadar",
+            "textContent": "\n".join(lines),
+        },
+        headers={"api-key": BREVO_API_KEY},
+        timeout=15,
+    )
+    response.raise_for_status()

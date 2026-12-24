@@ -41,10 +41,24 @@ def _require_resume(user_id: str):
 
 
 @router.get("/")
-def list_recommendations(user_id: str = Depends(get_current_user)):
+def list_recommendations(
+    role: str | None = None,
+    level: str | None = None,
+    min_exp: float | None = None,
+    max_exp: float | None = None,
+    apply_saved_preferences: bool = True,
+    user_id: str = Depends(get_current_user),
+):
     _require_resume(user_id)
 
-    recommendations = get_stored_recommendations(user_id)
+    recommendations = get_stored_recommendations(
+        user_id=user_id,
+        role=role,
+        level=level,
+        min_exp=min_exp,
+        max_exp=max_exp,
+        apply_saved_preferences=apply_saved_preferences,
+    )
 
     return {
         "count": len(recommendations),

@@ -25,6 +25,8 @@ from backend.users.users_storage import (
     email_exists,
     get_notification_preference,
     set_notification_preference,
+    get_user_preferences,
+    set_user_preferences,
     EmailAlreadyRegisteredError,
 )
 from backend.auth.security import create_access_token
@@ -80,6 +82,13 @@ class TokenResponse(BaseModel):
 
 class NotificationPreferenceRequest(BaseModel):
     enabled: bool
+
+
+class UserPreferencesModel(BaseModel):
+    target_role: str = ""
+    experience_level: str = "all"
+    min_experience_years: int | None = None
+    max_experience_years: int | None = None
 
 
 # ─── OTP Registration Flow ────────────────────────────────────────────────────
@@ -264,12 +273,14 @@ def get_me(user_id: str = Depends(get_current_user)):
         pass  # Name is best-effort — don't fail the /me endpoint
 
     email_notifications = get_notification_preference(user_id)
+    preferences = get_user_preferences(user_id)
 
     return {
         "user_id": user_id,
         "email": email,
         "name": name,
         "email_notifications": email_notifications,
+        "preferences": preferences,
     }
 
 
@@ -287,3 +298,25 @@ def update_notifications(
     """
     set_notification_preference(user_id, payload.enabled)
     return {"email_notifications": payload.enabled}
+
+
+# ─── User Job Preferences ─────────────────────────────────────────────────────
+
+@router.get("/me/preferences")
+def get_preferences(user_id: str = Depends(get_current_user)):
+    """Returns the user's saved job preference filters."""
+    return get_user_preferences(user_id)
+
+
+@router.put("/me/preferences")
+@router.patch("/me/preferences")
+def update_preferences(
+    payload: UserPreferencesModel,
+    user_id: str = Depends(get_current_user),
+):
+    """
+    Saves and updates the user's job preference filters
+    (target role, experience level, min/max experience in years).
+    """
+    saved = set_user_preferences(user_id, payload.dict())
+    return saved

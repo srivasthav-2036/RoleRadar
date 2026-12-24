@@ -18,7 +18,8 @@ def store_resume(user_id: str, resume_json: dict, search_queries: list) -> str:
         search_queries
     )
     name = resume_json.get("name", "")
-    query = text("""
+    embedding_sql = ":embedding" if engine.dialect.name == "sqlite" else "CAST(:embedding AS VECTOR)"
+    query = text(f"""
     INSERT INTO resumes (
         id,
         user_id,
@@ -35,7 +36,7 @@ def store_resume(user_id: str, resume_json: dict, search_queries: list) -> str:
         :resume_data,
         :search_queries,
         :embedding_text,
-        CAST(:embedding AS VECTOR)
+        {embedding_sql}
     )
     """)
 
@@ -230,15 +231,16 @@ def update_resume(user_id: str, resume_json: dict, search_queries: list):
         if latest is None:
             raise ValueError(f"No resume found for user_id={user_id}")
 
+        embedding_set = "embedding = :embedding" if engine.dialect.name == "sqlite" else "embedding = CAST(:embedding AS VECTOR)"
         conn.execute(
-            text("""
+            text(f"""
                 UPDATE resumes
                 SET
                     name = :name,
                     resume_data = :resume_data,
                     search_queries = :search_queries,
                     embedding_text = :embedding_text,
-                    embedding = CAST(:embedding AS VECTOR)
+                    {embedding_set}
                 WHERE id = :id
             """),
             {

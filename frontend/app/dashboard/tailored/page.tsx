@@ -10,10 +10,12 @@ import {
   TriangleAlert,
   FileCheck2,
   X,
+  Search,
 } from "lucide-react";
 import { tailoringApi, recommendationsApi, ApiError } from "@/lib/api";
 import type { Recommendation } from "@/lib/types";
 import { MatchDial } from "@/components/match-dial";
+import { JobBookmark, useJobBookmarks } from "@/components/job-bookmark";
 import { PipelineStatusBanner } from "@/components/pipeline-status-banner";
 
 // ─── Error message mapper ──────────────────────────────────────────────────────
@@ -173,6 +175,7 @@ function TailoredJobRow({
   previewing,
   downloading,
   disabled,
+  bookmarks,
 }: {
   job: Recommendation;
   onPreview: (job: Recommendation) => void;
@@ -180,6 +183,7 @@ function TailoredJobRow({
   previewing: boolean;
   downloading: boolean;
   disabled: boolean;
+  bookmarks: ReturnType<typeof useJobBookmarks>;
 }) {
   const busy = previewing || downloading;
 
@@ -194,9 +198,16 @@ function TailoredJobRow({
             <p className="truncate font-display text-[14px] font-medium text-ink dark:text-ink-dark">
               {job.title}
             </p>
-            <p className="text-[12.5px] text-muted dark:text-muted-dark">
-              {job.company}
-            </p>
+            <div className="flex items-center gap-2">
+              <p className="text-[12.5px] text-muted dark:text-muted-dark">
+                {job.company}
+              </p>
+              {job.job_level && (
+                <span className="rounded border border-signal/30 bg-signal-soft/40 px-1.5 py-0.5 font-mono text-[9.5px] uppercase tracking-wide text-signal dark:border-signal/20 dark:bg-signal-soft-dark/40 dark:text-signal-dark">
+                  {job.job_level}
+                </span>
+              )}
+            </div>
           </div>
         </div>
 
@@ -243,6 +254,7 @@ function TailoredJobRow({
               <ExternalLink className="h-3 w-3" />
             </a>
           )}
+          <JobBookmark job={job} bookmarks={bookmarks} />
         </div>
       </div>
     </div>
@@ -252,6 +264,7 @@ function TailoredJobRow({
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
 export default function TailoredPage() {
+  const bookmarks = useJobBookmarks();
   const [jobs, setJobs] = useState<Recommendation[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -269,8 +282,42 @@ export default function TailoredPage() {
   // Toast error
   const [toastError, setToastError] = useState<string | null>(null);
 
+  // Search & Filter state
+  const [searchQuery, setSearchQuery] = useState("");
+  const [activeLevel, setActiveLevel] = useState("all");
+
   // Refs to store job data between preview and download calls
   const previewDataRef = useRef<Record<string, Record<string, unknown>>>({});
+
+  const filteredJobs = jobs.filter((job) => {
+    const titleLow = job.title.toLowerCase();
+    const companyLow = job.company.toLowerCase();
+    const levelLow = (job.standard_level ?? job.job_level ?? "").toLowerCase();
+
+    const matchesSearch =
+      !searchQuery ||
+      titleLow.includes(searchQuery.toLowerCase()) ||
+      companyLow.includes(searchQuery.toLowerCase());
+
+    const matchesLevel =
+      activeLevel === "all" ||
+      (activeLevel === "fresher" &&
+        (levelLow.includes("fresher") ||
+          levelLow.includes("junior") ||
+          levelLow.includes("intern") ||
+          job.experience_years_min === 0)) ||
+      (activeLevel === "mid" &&
+        (levelLow.includes("mid") ||
+          (!levelLow.includes("senior") && !levelLow.includes("lead")))) ||
+      (activeLevel === "senior" &&
+        (levelLow.includes("senior") ||
+          levelLow.includes("lead") ||
+          (job.experience_years_min !== null &&
+            job.experience_years_min !== undefined &&
+            job.experience_years_min >= 4)));
+
+    return matchesSearch && matchesLevel;
+  });
 
   const fetchJobs = useCallback(async () => {
     setLoading(true);
@@ -438,6 +485,43 @@ export default function TailoredPage() {
           </div>
         )}
 
+        {/* Filter bar */}
+        {!loading && !error && jobs.length > 0 && (
+          <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="relative w-full max-w-sm">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-[15px] w-[15px] -translate-y-1/2 text-muted dark:text-muted-dark" />
+              <input
+                type="text"
+                placeholder="Search by role or company"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-full rounded-lg border border-line bg-surface py-2 pl-9 pr-3 text-[13px] text-ink placeholder:text-muted focus:border-ink/30 focus:outline-none dark:border-line-dark dark:bg-surface-dark dark:text-ink-dark dark:placeholder:text-muted-dark"
+              />
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              {[
+                { id: "all", label: "All" },
+                { id: "fresher", label: "Fresher" },
+                { id: "mid", label: "Mid-Level" },
+                { id: "senior", label: "Senior" },
+              ].map(({ id, label }) => (
+                <button
+                  key={id}
+                  onClick={() => setActiveLevel(id)}
+                  className={`rounded-full border px-3 py-1.5 text-[12px] font-medium transition-colors ${
+                    activeLevel === id
+                      ? "border-ink bg-ink text-paper dark:border-ink-dark dark:bg-ink-dark dark:text-paper-dark"
+                      : "border-line text-muted hover:border-ink/30 hover:text-ink dark:border-line-dark dark:text-muted-dark"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* Empty state */}
         {!loading && !error && jobs.length === 0 && (
           <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-line bg-paper px-6 py-16 text-center dark:border-line-dark dark:bg-paper-dark">
@@ -459,12 +543,35 @@ export default function TailoredPage() {
           </div>
         )}
 
+        {/* No filter results state */}
+        {!loading && !error && jobs.length > 0 && filteredJobs.length === 0 && (
+          <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-line bg-surface px-6 py-12 text-center dark:border-line-dark dark:bg-surface-dark">
+            <p className="font-display text-[15px] font-medium text-ink dark:text-ink-dark">
+              No matching jobs found
+            </p>
+            <p className="mt-1 text-[13px] text-muted dark:text-muted-dark">
+              No recommendations match the current search or level filter.
+            </p>
+            <button
+              onClick={() => {
+                setSearchQuery("");
+                setActiveLevel("all");
+              }}
+              className="mt-3 text-[12.5px] text-muted underline-offset-2 hover:underline dark:text-muted-dark"
+            >
+              Reset filters
+            </button>
+          </div>
+        )}
+
         {/* Job list */}
-        {!loading && !error && jobs.length > 0 && (
+        {!loading && !error && filteredJobs.length > 0 && (
           <div className="space-y-3">
-            {jobs.map((job) => (
+            {bookmarks.error && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{bookmarks.error}</p>}
+            {filteredJobs.map((job) => (
               <TailoredJobRow
                 key={job.job_id}
+                bookmarks={bookmarks}
                 job={job}
                 onPreview={handlePreview}
                 onDownload={handleDownload}

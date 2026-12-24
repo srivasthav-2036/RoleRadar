@@ -143,7 +143,7 @@ client = OpenAI(
     base_url="https://api.groq.com/openai/v1",
 )
 
-MODEL         = "llama-3.1-8b-instant"
+MODEL         = os.getenv("GROQ_MODEL_FOR_JD_PARSING", os.getenv("GROQ_MODEL", "openai/gpt-oss-20b"))
 PROVIDER_NAME = "groq_jd_parsing"
 
 # Confirmed from Groq console for this model — update if you switch models.
@@ -310,19 +310,33 @@ def _call_groq_json(prompt: str) -> str:
     _throttle.wait_for_capacity(estimated_total)
 
     def _do_call() -> str:
-        response = client.chat.completions.create(
-            model=MODEL,
-            messages=[
-                {"role": "system", "content": JD_PARSER_PROMPT},
-                {"role": "user",   "content": prompt},
-            ],
-            response_format={"type": "json_object"},
-        )
-        actual_tokens = response.usage.total_tokens if response.usage else estimated_total
-        _throttle.record_call(actual_tokens)
-        record_usage(provider=PROVIDER_NAME, requests=1, tokens=actual_tokens)
-        logger.debug("[jd_parser] Groq call succeeded (tokens=%d)", actual_tokens)
-        return response.choices[0].message.content
+        models_to_try = [MODEL]
+        alt = "openai/gpt-oss-120b" if "qwen" in MODEL.lower() else "qwen/qwen3.8-27b"
+        if alt not in models_to_try:
+            models_to_try.append(alt)
+
+        last_err = None
+        for m in models_to_try:
+            try:
+                response = client.chat.completions.create(
+                    model=m,
+                    messages=[
+                        {"role": "system", "content": JD_PARSER_PROMPT},
+                        {"role": "user",   "content": prompt},
+                    ],
+                    response_format={"type": "json_object"},
+                    max_tokens=4096,
+                    temperature=0.1,
+                )
+                actual_tokens = response.usage.total_tokens if response.usage else estimated_total
+                _throttle.record_call(actual_tokens)
+                record_usage(provider=PROVIDER_NAME, requests=1, tokens=actual_tokens)
+                logger.debug("[jd_parser] Groq call succeeded with %s (tokens=%d)", m, actual_tokens)
+                return response.choices[0].message.content
+            except Exception as e:
+                logger.warning("[jd_parser] Groq call failed on model %s: %s", m, e)
+                last_err = e
+        raise last_err
 
     return _throttle.call_with_retry(_do_call)
 
