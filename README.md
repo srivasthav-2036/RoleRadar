@@ -231,6 +231,23 @@ docker run -p 8000:8000 --env-file ../.env roleradar-backend
 
 ---
 
+## Try the job provider format locally
+
+From the project root with `requests` installed, try a page of US jobs from
+The [Jobs API](https://thejobsapi.com/) without credentials:
+
+```bash
+python -m backend.job_fetcher.providers.thejobsapi --title engineer --limit 3
+```
+
+Omit `--title` to see unfiltered examples. To continue, pass the returned
+`next_cursor` with `--cursor` and keep the same filter. Zero matches can be
+normal in the shared sample of 500 US jobs, refreshed daily at midnight UTC.
+
+This command prints normalized JSON only. It leaves the scheduled India search,
+database, AI processing and email notifications alone. Only annual pay fills
+the salary fields because the provider format has no pay period.
+
 ## Running the Scheduled Pipeline Manually
 
 ```bash
