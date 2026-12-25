@@ -35,6 +35,12 @@ class SampleTests(unittest.TestCase):
         self.assertEqual(job["salary_min"], 80000)
         self.assertIsNone(job["salary_max"])
 
+    def test_annual_ceiling_has_no_zero_floor(self):
+        salary = {"period": "YEAR", "currency": "USD", "min": 0, "max": 90000}
+        job = _normalize_job(dict(JOB, salary=salary))
+        self.assertIsNone(job["salary_min"])
+        self.assertEqual(job["salary_max"], 90000)
+
     def test_weekly_pay_is_not_an_annual_range(self):
         job = _normalize_job(dict(JOB, salary={"period": "WEEK", "min": 1200}))
         self.assertIsNone(job["salary_min"])

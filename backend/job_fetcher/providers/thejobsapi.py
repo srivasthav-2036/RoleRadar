@@ -47,7 +47,7 @@ def _normalize_job(job):
         "company": job["organization"],
         "location": "; ".join(locations) or job.get("country"),
         "description": job.get("description_text"),
-        "salary_min": salary.get("min"),
+        "salary_min": salary.get("min") or None,
         "salary_max": salary.get("max"),
         "salary_currency": salary.get("currency"),
         "job_type": ", ".join(job.get("employment_types") or []) or None,
